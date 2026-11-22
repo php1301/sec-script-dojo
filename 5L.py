@@ -6,7 +6,7 @@ import string
 import re
 import urllib.parse as up
 import subprocess
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 
 LAB5_DIR = Path(__file__).resolve().parent / "lab5"
@@ -175,7 +175,76 @@ r=subprocess.run(
 print(r.stdout)
 
 # E28: Correlate two logs with a hashmap of lists — IQ-101
+print('# E28: Correlate two logs with a hashmap of lists')
+with open('E28_firewall.log') as f:
+    FIELDS_NAME_FIREWALL = ["tx1", "tx2", "src", "dport", "action"]
+    FIELDS_NAME_PROXY = ["tx1", "tx2", "client", "host"]
+    px_dict = defaultdict(lambda: {"denied":{"visited_hosts": [], "denied_ports":[]}, "first_ts": None, "last_ts": None})
+    for idx, row in enumerate(csv.DictReader(f, delimiter=" ", fieldnames=FIELDS_NAME_FIREWALL), start=1):
+        # print(idx, row)
+        src_val = row["src"].lstrip("src=")
+        dport_val = row["dport"].lstrip("dport=")
+        action_val = row["action"].lstrip("action=")
+        # px_dict["src"] = src_val
+        if action_val == "DENY":
+            px_dict[src_val]["denied"]["denied_ports"].append(dport_val)
+        ts = row["tx1"] + " " + row["tx2"]
+        if px_dict[src_val]["first_ts"] is None: px_dict[src_val]["first_ts"] = ts
+        if px_dict[src_val]["last_ts"] is None or px_dict[src_val]["last_ts"] < ts: px_dict[src_val]["last_ts"] = ts
+    with open('E28_proxy.log') as p:
+        for idx, row in enumerate(csv.DictReader(p, delimiter=" ", fieldnames=FIELDS_NAME_PROXY), start=1):
+            client_val = row["client"].lstrip("client=")
+            host_val = row["host"].lstrip("host=")
+            px_dict[client_val]["denied"]["visited_hosts"].append(host_val)
+correlate_dict = {k: {**v} for k, v in px_dict.items()}
+print(json.dumps(correlate_dict, indent=2))
 # E29: Enrich alerts with hostnames (UNKNOWN if missing)
+print('# E29: Enrich alerts with hostnames')
+FIELDS_NAME_E29_HOSTS = ["ip", "hostname"]
+FIELDS_NAME_E29_ALERTS = ["alert_id", "timestamp","src_ip","rule"]
+
+with open('E29_hosts.csv') as f:
+    host_dict = {}
+    for id, row, in enumerate(csv.DictReader(f, delimiter=",", fieldnames=FIELDS_NAME_E29_HOSTS), start=1):
+        ip_val = row["ip"]
+        host_val = row["hostname"]
+        host_dict[ip_val] = host_val
+        
+with open('E29_alerts.csv') as src_file, open('E29_enriched_alerts.csv', "w", newline="") as out_file:
+    unknown = total = 0
+    # alert_dict = defaultdict(lambda: {"alert_id": "", "timestamp":"", "src_ip":"", "rule":""})
+    # for id, row, in enumerate(csv.DictReader(src_file, delimiter=",", fieldnames=FIELDS_NAME_E29_ALERTS), start=1):
+    #     src_ip_val = row["src_ip"]
+    try:
+        reader = csv.DictReader(src_file)
+        writer = csv.DictWriter(out_file, fieldnames=reader.fieldnames + ["hostname"], lineterminator="\n")
+        writer.writeheader()
+        print(reader.fieldnames)
+        for row in reader:
+            src_ip_val = row["src_ip"]
+            total+=1
+            row["hostname"] = host_dict.get(src_ip_val, "UNKNOWN")
+            if row["hostname"] == "UNKNOWN":
+                unknown+=1
+            writer.writerow(row)
+        print(f"Total written rows {total} - total unknown rows {unknown}")
+    except Exception as e:
+        print(f"An error occurred: {e}")
+
 # E30: Suspicious success: fail, then ok, per user
+print('# E30: Suspicious success: fail, then ok, per user')
+with open('E27_E30_auth.log') as f:
+    pattern_30 = re.compile(r'(\S+ \S+) sshd\[.*\]: (\S+) password for (.+) from .*')
+    m = re.findall(pattern_30, f.read())
+    failed_user = Counter()
+    sus_user = set()
+    for ts, status, user in m:
+        if status == 'Failed':
+            failed_user[user] += 1
+        else:
+            if failed_user[user] > 3:
+                sus_user.add(user)
+    
+    [print(u) for u in sus_user]
 # E31: Port-scan detection: unique destinations per source
     
