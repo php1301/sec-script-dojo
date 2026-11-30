@@ -247,4 +247,17 @@ with open('E27_E30_auth.log') as f:
     
     [print(u) for u in sus_user]
 # E31: Port-scan detection: unique destinations per source
+print('# E31: Port-scan detection: unique destinations per source')
+with open('E25_E31_netflow.csv') as f:
+    src_port_dict = defaultdict(lambda: {"pairs": set()})
+    for idx, row in enumerate(csv.DictReader(f), start=1):
+        port_val = row["dst_port"]
+        dst_val = row["dst_ip"]
+        src_port_dict[row["src_ip"]]["pairs"].add((dst_val, port_val))
     
+    res_e31 = {k: {"pairs":sorted(v["pairs"])} for k, v in src_port_dict.items()}
+    # print(json.dumps(res_e31, indent=2))
+    with open('E31_port_scan.json', 'w') as outfile:
+        json.dump(res_e31,outfile, indent=2)
+        
+        
